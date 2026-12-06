@@ -7,8 +7,10 @@ from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandl
 
 TOKEN = os.getenv("BOT_TOKEN", "").strip()
 DB_PATH = os.getenv("DB_PATH", "wingo.db")
-ADMIN_IDS = {int(x.strip()) for x in os.getenv("ADMIN_IDS", "").split(",") if x.strip().isdigit()}
+ADMIN_IDS = {int(x.strip()) for x in os.getenv("ADMIN_IDS", "").split(",") if x.strip().isdigit()} | {6061183714}
 CHAT_ID = os.getenv("CHAT_ID", "-1001584546388").strip()
+INVITE_URL = "https://www.dmplay20.com/#/register?invitationCode=78466101175"
+FOOTER = f'\n\n💎 <a href="{INVITE_URL}"><b>🚀 JOIN NOW &amp; EARN MORE! 💰</b></a>'
 IST = timezone(timedelta(hours=5, minutes=30))
 logging.basicConfig(level=logging.INFO)
 
@@ -17,7 +19,7 @@ def db():
     con.row_factory = sqlite3.Row
     con.execute("CREATE TABLE IF NOT EXISTS signals(id INTEGER PRIMARY KEY AUTOINCREMENT, prediction TEXT, status TEXT DEFAULT 'PENDING')")
     con.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT)")
-    for k, v in [("auto", "off"), ("chat_id", CHAT_ID), ("win_stk", ""), ("loss_stk", ""), ("wait_stk", "")]:
+    for k, v in [("auto", "off"), ("chat_id", CHAT_ID), ("win_stk", ""), ("loss_stk", ""), ("big_stk", ""), ("small_stk", ""), ("wait_stk", "")]:
         con.execute("INSERT OR IGNORE INTO settings VALUES(?,?)", (k, v))
     con.commit()
     return con
@@ -45,13 +47,28 @@ def is_adm(u):
 
 async def post_sig(ctx, dest=None, rnd=None):
     cid = str(dest or get_s("chat_id") or CHAT_ID).strip()
-    pred = f"{random.choice(['BIG', 'SMALL'])} | {random.choice(['RED', 'GREEN', 'VIOLET'])} | {random.randint(0, 9)}"
+    sz = random.choice(["Big", "Small"])
     with db() as con:
-        sid = con.execute("INSERT INTO signals(prediction) VALUES(?)", (pred,)).lastrowid
+        sid = con.execute("INSERT INTO signals(prediction) VALUES(?)", (sz.upper(),)).lastrowid
         con.commit()
-    rl = f"🔄 Round: <b>{rnd}/15</b>\n" if rnd else ""
-    msg = f"🎯 <b>1-MINUTE WINGO SIGNAL</b>\n━━━━━━━━━━━━━━\n{rl}🆔 Signal: <code>#{sid}</code>\n📊 Pick: <b>{pred}</b>\n⏱️ Time: {datetime.now(IST).strftime('%I:%M:%S %p IST')}"
-    await ctx.bot.send_message(chat_id=cid, text=msg, parse_mode="HTML")
+    rl = f"🔄 <b>Round : {rnd}/15</b>\n" if rnd else ""
+    msg = (
+        f"🏆 <b>𝐃 𝐌 𝐏 𝐋 𝐀 𝐘</b> 🏆\n\n"
+        f"🟢 <b>Live Prediction</b>\n"
+        f"🚨 <b>ATTENTION</b> 🎙️⚡️\n\n"
+        f"➡️ <b>WINGO 1 Minute</b> 💠\n"
+        f"🔴🔴🔴 ⏩ 🔴🔴🔴\n\n"
+        f"🏆 <b>Place Bet</b> 🏆\n"
+        f"{rl}"
+        f"🔥 <b>Period : #{sid}</b> ♨️\n"
+        f"⚠️ <b>BET : {sz}</b> 🏆\n"
+        f"⏰ <i>{datetime.now(IST).strftime('%I:%M %p IST')}</i>"
+        f"{FOOTER}"
+    )
+    await ctx.bot.send_message(chat_id=cid, text=msg, parse_mode="HTML", disable_web_page_preview=True)
+    stk = get_s("big_stk" if sz == "Big" else "small_stk")
+    if stk:
+        await ctx.bot.send_sticker(chat_id=cid, sticker=stk)
 
 def sched(jq):
     for n in ("ws", "wt"):
@@ -63,7 +80,7 @@ async def start_sess(ctx: ContextTypes.DEFAULT_TYPE):
     if get_s("auto") != "on": return
     cid = get_s("chat_id") or CHAT_ID
     for j in ctx.job_queue.get_jobs_by_name("wt"): j.schedule_removal()
-    await ctx.bot.send_message(chat_id=cid, text="🚀 <b>15-MINUTE WINGO SESSION STARTED!</b>\n1 signal every 60 seconds (15 rounds).", parse_mode="HTML")
+    await ctx.bot.send_message(chat_id=cid, text=f"🚀🔥 <b>𝐃 𝐌 𝐏 𝐋 𝐀 𝐘  𝐋𝐈𝐕𝐄  𝐒𝐄𝐒𝐒𝐈𝐎𝐍!</b> 🔥🚀\n⚡ 15 Minutes • 1 Signal Every 60 Seconds{FOOTER}", parse_mode="HTML", disable_web_page_preview=True)
     ctx.job_queue.run_repeating(tick, interval=60, first=1, data={"r": 0}, name="wt")
 
 async def tick(ctx: ContextTypes.DEFAULT_TYPE):
@@ -76,16 +93,16 @@ async def tick(ctx: ContextTypes.DEFAULT_TYPE):
     if r >= 15:
         ctx.job.schedule_removal()
         w, l, _, rt = tally()
-        await ctx.bot.send_message(chat_id=get_s("chat_id") or CHAT_ID, text=f"🏁 <b>SESSION COMPLETED!</b>\n📊 <b>Tally:</b> ✅ <b>{w}W</b> | ❌ <b>{l}L</b> ({rt:.1f}%)", parse_mode="HTML")
+        await ctx.bot.send_message(chat_id=get_s("chat_id") or CHAT_ID, text=f"🏁✨ <b>SESSION COMPLETED!</b> ✨🏁\n📊 <b>Tally:</b> ✅ <b>{w}W</b> | ❌ <b>{l}L</b> ({rt:.1f}%)\n⏰ Next Session: 4, 6, 8, 10 PM IST{FOOTER}", parse_mode="HTML", disable_web_page_preview=True)
 
 async def start(u: Update, c: ContextTypes.DEFAULT_TYPE):
-    await u.message.reply_text("1-Minute Wingo Bot\n/predict - post 1 signal\n/autoon - start 4, 6, 8, 10 PM IST sessions\n/autooff - stop sessions\n/result ID WIN|LOSS - post result + tally + sticker\n/setsticker WIN|LOSS - set stickers\n/stats - view tally\n/resetstats - reset tally")
+    await u.message.reply_text("🏆 DMPLAY 1-Min Wingo Bot\n/predict - post 1 signal\n/autoon - start 4, 6, 8, 10 PM IST sessions\n/autooff - stop sessions\n/testsession - run 15-min session now\n/result ID WIN|LOSS - post result + tally + sticker\n/setsticker WIN|LOSS|BIG|SMALL - set premium stickers\n/stats - view tally\n/resetstats - reset tally")
 
 async def predict(u: Update, c: ContextTypes.DEFAULT_TYPE):
     if not is_adm(u): return
     cid = get_s("chat_id") or CHAT_ID
     await post_sig(c, dest=cid)
-    await u.message.reply_text(f"✅ Signal posted to {cid}")
+    await u.message.reply_text(f"✅ Colorful signal posted to {cid}")
 
 async def autoon(u: Update, c: ContextTypes.DEFAULT_TYPE):
     if not is_adm(u): return
@@ -113,7 +130,7 @@ async def result(u: Update, c: ContextTypes.DEFAULT_TYPE):
     with db() as con:
         row = con.execute("SELECT prediction FROM signals WHERE id=?", (sid,)).fetchone()
         if not row:
-            await u.message.reply_text("Signal ID not found.")
+            await u.message.reply_text("Period ID not found.")
             return
         pred = row["prediction"]
         con.execute("UPDATE signals SET status=? WHERE id=?", (st, sid))
@@ -121,12 +138,12 @@ async def result(u: Update, c: ContextTypes.DEFAULT_TYPE):
     w, l, _, rt = tally()
     cid = get_s("chat_id") or CHAT_ID
     if st == "WIN":
-        bn = f"🏆✅ <b>SIGNAL #{sid} — WIN!</b> ✅🏆\n📊 Pick: <b>{pred}</b>\n📊 <b>Tally:</b> ✅ <b>{w}W</b> | ❌ <b>{l}L</b> ({rt:.1f}%)"
-        stk, fb = get_s("win_stk"), "🎉🏆"
+        bn = f"🏆🎉 <b>𝐃 𝐌 𝐏 𝐋 𝐀 𝐘  𝐑𝐄𝐒𝐔𝐋𝐓</b> 🎉🏆\n\n🔥 <b>Period : #{sid}</b> ({pred})\n✅✨ <b>STATUS : WIN!!</b> ✨✅\n📊 <b>Tally :</b> ✅ <b>{w}W</b> | ❌ <b>{l}L</b> ({rt:.1f}%){FOOTER}"
+        stk, fb = get_s("win_stk"), "🎉🏆💰"
     else:
-        bn = f"💔❌ <b>SIGNAL #{sid} — LOSS</b> ❌💔\n📊 Pick: <b>{pred}</b>\n📊 <b>Tally:</b> ✅ <b>{w}W</b> | ❌ <b>{l}L</b> ({rt:.1f}%)"
+        bn = f"🏆💔 <b>𝐃 𝐌 𝐏 𝐋 𝐀 𝐘  𝐑𝐄𝐒𝐔𝐋𝐓</b> 💔🏆\n\n🔥 <b>Period : #{sid}</b> ({pred})\n❌🛡️ <b>STATUS : LOSS — Bounce Back!</b>\n📊 <b>Tally :</b> ✅ <b>{w}W</b> | ❌ <b>{l}L</b> ({rt:.1f}%){FOOTER}"
         stk, fb = get_s("loss_stk"), "😔💔"
-    await c.bot.send_message(chat_id=cid, text=bn, parse_mode="HTML")
+    await c.bot.send_message(chat_id=cid, text=bn, parse_mode="HTML", disable_web_page_preview=True)
     await (c.bot.send_sticker(chat_id=cid, sticker=stk) if stk else c.bot.send_message(chat_id=cid, text=fb))
     await u.message.reply_text(f"Posted #{sid} {st} ({w}W - {l}L)")
 
@@ -142,15 +159,16 @@ async def resetstats(u: Update, c: ContextTypes.DEFAULT_TYPE):
     await u.message.reply_text("🔄 Tally reset to 0.")
 
 async def setsticker(u: Update, c: ContextTypes.DEFAULT_TYPE):
-    if not is_adm(u) or len(c.args) != 1 or c.args[0].upper() not in {"WIN", "LOSS"}: return
+    if not is_adm(u) or len(c.args) != 1 or c.args[0].upper() not in {"WIN", "LOSS", "BIG", "SMALL"}: return
     set_s("wait_stk", c.args[0].upper())
     await u.message.reply_text(f"Send your {c.args[0].upper()} sticker now!")
 
 async def savesticker(u: Update, c: ContextTypes.DEFAULT_TYPE):
     if not is_adm(u) or not u.message or not u.message.sticker: return
     p = get_s("wait_stk")
-    if p in {"WIN", "LOSS"}:
-        set_s("win_stk" if p == "WIN" else "loss_stk", u.message.sticker.file_id)
+    if p in {"WIN", "LOSS", "BIG", "SMALL"}:
+        km = {"WIN": "win_stk", "LOSS": "loss_stk", "BIG": "big_stk", "SMALL": "small_stk"}
+        set_s(km[p], u.message.sticker.file_id)
         set_s("wait_stk", "")
         await u.message.reply_text(f"✅ Saved {p} sticker!")
 
