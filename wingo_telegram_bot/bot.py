@@ -61,6 +61,16 @@ def keep_ents(txt, ents, reps):
                 elif e.offset <= i < e.offset + e.length: e.length += d
     return txt, es
 
+async def delayed_sticker(stk_id):
+    if not stk_id: return
+    await asyncio.sleep(random.randint(10, 40))
+    try:
+        ss = await user_client.get_messages("me", ids=int(stk_id))
+        if ss and ss.media:
+            await user_client.send_file(CHAT_ID, ss.media)
+    except Exception:
+        pass
+
 async def send_sig(rnd=None):
     sz = random.choice(["Big", "Small"])
     with db() as con:
@@ -81,10 +91,7 @@ async def send_sig(rnd=None):
         await user_client.send_message(CHAT_ID, f"👑🏆 **𝐃 𝐌 𝐏 𝐋 𝐀 𝐘  𝐕𝐈𝐏** 🏆👑\n━━━━━━━━━━━━━━━━━━━━\n🟢 **LIVE PREDICTION** | 🚨 **ATTENTION** ⚡️\n🎮 **Game :** WINGO 1 Minute 💎\n━━━━━━━━━━━━━━━━━━━━\n{rl}🔥 **Period :** `#{sid}` ♨️\n🎯 **PLACE BET :** {bd} 🏆\n⏰ __{ts}__\n━━━━━━━━━━━━━━━━━━━━", link_preview=False)
     stk = get_s("big_stk" if sz == "Big" else "small_stk")
     if stk:
-        try:
-            ss = await user_client.get_messages("me", ids=int(stk))
-            if ss and ss.media: await user_client.send_file(CHAT_ID, ss.media)
-        except Exception: pass
+        asyncio.create_task(delayed_sticker(stk))
 
 async def run_wave(wave_num):
     await user_client.send_message(CHAT_ID, f"🚀🔥 **𝐃 𝐌 𝐏 𝐋 𝐀 𝐘  𝐕𝐈𝐏  𝐒𝐄𝐒𝐒𝐈𝐎𝐍 ({wave_num}/2)  𝐒𝐓𝐀𝐑𝐓𝐄𝐃!** 🔥🚀\n⚡ 15 Minutes • 1 Signal Every 60 Seconds")
@@ -99,7 +106,7 @@ async def run_wave(wave_num):
 
 async def run_double_session():
     if not await run_wave(1): return
-    for _ in range(60):  # 10-minute break (60 x 10s so /autooff stops it immediately)
+    for _ in range(60):
         if get_s("auto") != "on": return
         await asyncio.sleep(10)
     await run_wave(2)
@@ -120,7 +127,7 @@ async def on_cmd(e):
     c = p[0].lower()
     if c == "/predict":
         await send_sig()
-        await e.reply("✅ VIP signal posted to channel!")
+        await e.reply("✅ VIP signal posted! (Sticker arrives in 10–40s)")
     elif c == "/autoon":
         set_s("auto", "on")
         await e.reply("✅ Double-wave sessions enabled (4, 6, 8, 10 PM IST — 15 mins + 10-min break + 15 mins).")
