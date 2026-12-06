@@ -86,14 +86,23 @@ async def send_sig(rnd=None):
             if ss and ss.media: await user_client.send_file(CHAT_ID, ss.media)
         except Exception: pass
 
-async def run_sess():
-    await user_client.send_message(CHAT_ID, "🚀🔥 **𝐃 𝐌 𝐏 𝐋 𝐀 𝐘  𝐕𝐈𝐏  𝐒𝐄𝐒𝐒𝐈𝐎𝐍  𝐒𝐓𝐀𝐑𝐓𝐄𝐃!** 🔥🚀\n⚡ 15 Minutes • 1 Signal Every 60 Seconds")
+async def run_wave(wave_num):
+    await user_client.send_message(CHAT_ID, f"🚀🔥 **𝐃 𝐌 𝐏 𝐋 𝐀 𝐘  𝐕𝐈𝐏  𝐒𝐄𝐒𝐒𝐈𝐎𝐍 ({wave_num}/2)  𝐒𝐓𝐀𝐑𝐓𝐄𝐃!** 🔥🚀\n⚡ 15 Minutes • 1 Signal Every 60 Seconds")
     for r in range(1, 16):
-        if get_s("auto") != "on": return
+        if get_s("auto") != "on": return False
         await send_sig(rnd=r)
         if r < 15: await asyncio.sleep(60)
     w, l, _, rt = tally()
-    await user_client.send_message(CHAT_ID, f"🏁👑 **𝐃 𝐌 𝐏 𝐋 𝐀 𝐘  𝐒𝐄𝐒𝐒𝐈𝐎𝐍  𝐂𝐎𝐌𝐏𝐋𝐄𝐓𝐄𝐃!** 👑🏁\n📊 **Tally :** ✅ **{w}W** | ❌ **{l}L** (**{rt:.1f}%**)\n⏰ Next Live Hours: 4, 6, 8, 10 PM IST{promo()}", link_preview=False)
+    extra = "⏳ **Round 2 of this hour starts in 10 minutes!**" if wave_num == 1 else "⏰ **Next Live Hours: 4, 6, 8, 10 PM IST**"
+    await user_client.send_message(CHAT_ID, f"🏁👑 **𝐒𝐄𝐒𝐒𝐈𝐎𝐍 ({wave_num}/2)  𝐂𝐎𝐌𝐏𝐋𝐄𝐓𝐄𝐃!** 👑🏁\n📊 **Tally :** ✅ **{w}W** | ❌ **{l}L** (**{rt:.1f}%**)\n{extra}{promo()}", link_preview=False)
+    return True
+
+async def run_double_session():
+    if not await run_wave(1): return
+    for _ in range(60):  # 10-minute break (60 x 10s so /autooff stops it immediately)
+        if get_s("auto") != "on": return
+        await asyncio.sleep(10)
+    await run_wave(2)
 
 async def sched():
     lk = ""
@@ -103,7 +112,7 @@ async def sched():
             k = f"{now.date()}-{now.hour}"
             if now.hour in (16, 18, 20, 22) and now.minute == 0 and k != lk:
                 lk = k
-                asyncio.create_task(run_sess())
+                asyncio.create_task(run_double_session())
         await asyncio.sleep(15)
 
 async def on_cmd(e):
@@ -114,14 +123,14 @@ async def on_cmd(e):
         await e.reply("✅ VIP signal posted to channel!")
     elif c == "/autoon":
         set_s("auto", "on")
-        await e.reply("✅ Auto 15-min sessions enabled (4 PM, 6 PM, 8 PM, 10 PM IST).")
+        await e.reply("✅ Double-wave sessions enabled (4, 6, 8, 10 PM IST — 15 mins + 10-min break + 15 mins).")
     elif c == "/autooff":
         set_s("auto", "off")
         await e.reply("🛑 Auto sessions stopped.")
     elif c == "/testsession":
         set_s("auto", "on")
-        asyncio.create_task(run_sess())
-        await e.reply("▶️ Started 15-min VIP session now!")
+        asyncio.create_task(run_double_session())
+        await e.reply("▶️ Started 2-wave VIP session now!")
     elif c == "/result" and len(p) == 3 and p[2].upper() in {"WIN", "LOSS"}:
         sid, st = int(p[1]), p[2].upper()
         with db() as con:
