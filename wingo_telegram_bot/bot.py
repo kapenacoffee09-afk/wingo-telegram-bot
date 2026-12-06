@@ -1,24 +1,27 @@
-import os, random, sqlite3, logging
+import os, random, sqlite3, asyncio, logging
+from datetime import datetime, timezone, timedelta
 from dotenv import load_dotenv
-load_dotenv()
-from datetime import datetime, timezone, timedelta, time
-from telegram import Update
-from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
+from telethon import TelegramClient, events
+from telethon.sessions import StringSession
 
-TOKEN = os.getenv("BOT_TOKEN", "").strip()
-DB_PATH = os.getenv("DB_PATH", "wingo.db")
-ADMIN_IDS = {int(x.strip()) for x in os.getenv("ADMIN_IDS", "").split(",") if x.strip().isdigit()} | {6061183714}
-CHAT_ID = os.getenv("CHAT_ID", "-1001584546388").strip()
+load_dotenv()
+API_ID = int(os.getenv("API_ID", "0"))
+API_HASH = os.getenv("API_HASH", "").strip()
+SESSION_STR = os.getenv("SESSION_STRING", "").strip()
+CHAT_ID = int(os.getenv("CHAT_ID", "-1001584546388"))
+DB_PATH = os.getenv("DB_PATH", "wingo_vip.db")
 INVITE_URL = "https://dmplay20.com"
 IST = timezone(timedelta(hours=5, minutes=30))
 logging.basicConfig(level=logging.INFO)
+
+client = TelegramClient(StringSession(SESSION_STR), API_ID, API_HASH)
 
 def db():
     con = sqlite3.connect(DB_PATH)
     con.row_factory = sqlite3.Row
     con.execute("CREATE TABLE IF NOT EXISTS signals(id INTEGER PRIMARY KEY AUTOINCREMENT, prediction TEXT, status TEXT DEFAULT 'PENDING')")
     con.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT)")
-    for k, v in [("auto", "off"), ("chat_id", CHAT_ID), ("win_stk", ""), ("loss_stk", ""), ("big_stk", ""), ("small_stk", ""), ("wait_stk", "")]:
+    for k, v in [("auto", "off"), ("win_stk", ""), ("loss_stk", ""), ("big_stk", ""), ("small_stk", ""), ("wait_stk", ""), ("tpl_big", ""), ("tpl_small", ""), ("wait_tpl", "")]:
         con.execute("INSERT OR IGNORE INTO settings VALUES(?,?)", (k, v))
     con.commit()
     return con
@@ -40,157 +43,127 @@ def tally():
         p = con.execute("SELECT COUNT(*) n FROM signals WHERE status='PENDING'").fetchone()["n"]
     return w, l, p, (w / (w + l) * 100) if (w + l) else 0.0
 
-def is_adm(u):
-    return u.effective_user and u.effective_user.id in ADMIN_IDS
-
 def promo():
-    return (
-        f"\n\n💎✨ <b>𝐏𝐋𝐀𝐘 𝐒𝐌𝐀𝐑𝐓 &amp; 𝐖𝐈𝐍 𝐌𝐎𝐑𝐄 𝐓𝐎𝐆𝐄𝐓𝐇𝐄𝐑!</b> ✨💎\n"
-        f"🚀 <b>Join Through My Direct Invitation Link:</b>\n"
-        f"🎁 <b>Invitation Code :</b> <code>78466101175</code>\n"
-        f"🔗 {INVITE_URL}"
-    )
+    return f"\n\n💎🚀 **𝐆𝐄𝐓 𝐑𝐄𝐀𝐃𝐘 𝐅𝐎𝐑 𝐓𝐇𝐄 𝐍𝐄𝐗𝐓 𝐖𝐈𝐍!** 🚀💎\n💰 **Join Now & Earn More With My Invitation Link!** 💰\n👇 **Register Here (Code: `78466101175`):**\n🔗 {INVITE_URL}"
 
-async def post_sig(ctx, dest=None, rnd=None):
-    cid = str(dest or get_s("chat_id") or CHAT_ID).strip()
+async def send_vip_sig(rnd=None):
     sz = random.choice(["Big", "Small"])
-    badge = "🔴 𝐁𝐈𝐆" if sz == "Big" else "🟢 𝐒𝐌𝐀𝐋𝐋"
     with db() as con:
         sid = con.execute("INSERT INTO signals(prediction) VALUES(?)", (sz.upper(),)).lastrowid
         con.commit()
-    rl = f"🔄 <b>Round :</b> <code>{rnd}/15</code>\n" if rnd else ""
-    msg = (
-        f"👑🏆 <b>𝐃 𝐌 𝐏 𝐋 𝐀 𝐘  𝐕𝐈𝐏</b> 🏆👑\n"
-        f"━━━━━━━━━━━━━━━━━━━━\n"
-        f"🟢 <b>LIVE PREDICTION</b>  |  🚨 <b>ATTENTION</b> ⚡️\n"
-        f"🎮 <b>Game :</b> WINGO 1 Minute 💎\n"
-        f"━━━━━━━━━━━━━━━━━━━━\n"
-        f"{rl}"
-        f"🔥 <b>Period :</b> <code>#{sid}</code> ♨️\n"
-        f"🎯 <b>PLACE BET :</b> <b>{badge}</b> 🏆\n"
-        f"⏰ <i>{datetime.now(IST).strftime('%I:%M %p IST')}</i>\n"
-        f"━━━━━━━━━━━━━━━━━━━━"
-    )
-    await ctx.bot.send_message(chat_id=cid, text=msg, parse_mode="HTML")
-    stk = get_s("big_stk" if sz == "Big" else "small_stk")
-    if stk: await ctx.bot.send_sticker(chat_id=cid, sticker=stk)
-
-def sched(jq):
-    for n in ("ws", "wt"):
-        for j in jq.get_jobs_by_name(n): j.schedule_removal()
-    for hr in (16, 18, 20, 22):
-        jq.run_daily(start_sess, time=time(hour=hr, minute=0, tzinfo=IST), name="ws")
-
-async def start_sess(ctx: ContextTypes.DEFAULT_TYPE):
-    if get_s("auto") != "on": return
-    cid = get_s("chat_id") or CHAT_ID
-    for j in ctx.job_queue.get_jobs_by_name("wt"): j.schedule_removal()
-    await ctx.bot.send_message(chat_id=cid, text="🚀🔥 <b>𝐃 𝐌 𝐏 𝐋 𝐀 𝐘  𝐕𝐈𝐏  𝐒𝐄𝐒𝐒𝐈𝐎𝐍  𝐒𝐓𝐀𝐑𝐓𝐄𝐃!</b> 🔥🚀\n⚡ 15 Minutes • 1 Signal Every 60 Seconds", parse_mode="HTML")
-    ctx.job_queue.run_repeating(tick, interval=60, first=1, data={"r": 0}, name="wt")
-
-async def tick(ctx: ContextTypes.DEFAULT_TYPE):
-    if get_s("auto") != "on":
-        ctx.job.schedule_removal()
-        return
-    ctx.job.data["r"] += 1
-    r = ctx.job.data["r"]
-    await post_sig(ctx, rnd=r)
-    if r >= 15:
-        ctx.job.schedule_removal()
-        w, l, _, rt = tally()
-        await ctx.bot.send_message(chat_id=get_s("chat_id") or CHAT_ID, text=f"🏁👑 <b>𝐃 𝐌 𝐏 𝐋 𝐀 𝐘  𝐒𝐄𝐒𝐒𝐈𝐎𝐍  𝐂𝐎𝐌𝐏𝐋𝐄𝐓𝐄𝐃!</b> 👑🏁\n━━━━━━━━━━━━━━━━━━━━\n📊 <b>Session Tally :</b> ✅ <b>{w}W</b>  |  ❌ <b>{l}L</b>  (<b>{rt:.1f}%</b>)\n⏰ Next Live Hours: 4, 6, 8, 10 PM IST{promo()}", parse_mode="HTML", disable_web_page_preview=True)
-
-async def start(u: Update, c: ContextTypes.DEFAULT_TYPE):
-    await u.message.reply_text("👑 DMPLAY VIP Wingo Bot\n/predict - post 1 VIP signal\n/autoon - start 4, 6, 8, 10 PM IST sessions\n/autooff - stop sessions\n/testsession - run 15-min session now\n/result ID WIN|LOSS - post result + tally + sticker\n/setsticker WIN|LOSS|BIG|SMALL - save stickers\n/stats - view tally\n/resetstats - reset tally")
-
-async def predict(u: Update, c: ContextTypes.DEFAULT_TYPE):
-    if not is_adm(u): return
-    cid = get_s("chat_id") or CHAT_ID
-    await post_sig(c, dest=cid)
-    await u.message.reply_text(f"✅ VIP signal posted to {cid}")
-
-async def autoon(u: Update, c: ContextTypes.DEFAULT_TYPE):
-    if not is_adm(u): return
-    set_s("auto", "on")
-    sched(c.job_queue)
-    await u.message.reply_text("✅ Scheduled 15-min sessions at 4 PM, 6 PM, 8 PM, and 10 PM IST.")
-
-async def autooff(u: Update, c: ContextTypes.DEFAULT_TYPE):
-    if not is_adm(u): return
-    set_s("auto", "off")
-    for n in ("ws", "wt"):
-        for j in c.job_queue.get_jobs_by_name(n): j.schedule_removal()
-    await u.message.reply_text("🛑 Sessions stopped.")
-
-async def testsession(u: Update, c: ContextTypes.DEFAULT_TYPE):
-    if not is_adm(u): return
-    set_s("auto", "on")
-    sched(c.job_queue)
-    await start_sess(c)
-    await u.message.reply_text("▶️ 15-min session started now!")
-
-async def result(u: Update, c: ContextTypes.DEFAULT_TYPE):
-    if not is_adm(u) or len(c.args) != 2 or c.args[1].upper() not in {"WIN", "LOSS"}: return
-    sid, st = int(c.args[0]), c.args[1].upper()
-    with db() as con:
-        row = con.execute("SELECT prediction FROM signals WHERE id=?", (sid,)).fetchone()
-        if not row:
-            await u.message.reply_text("Period ID not found.")
-            return
-        pred = row["prediction"]
-        con.execute("UPDATE signals SET status=? WHERE id=?", (st, sid))
-        con.commit()
-    w, l, _, rt = tally()
-    cid = get_s("chat_id") or CHAT_ID
-    if st == "WIN":
-        bn = f"👑🏆 <b>𝐃 𝐌 𝐏 𝐋 𝐀 𝐘  𝐕𝐈𝐏  𝐑𝐄𝐒𝐔𝐋𝐓</b> 🏆👑\n━━━━━━━━━━━━━━━━━━━━\n🔥 <b>Period :</b> <code>#{sid}</code> ({pred})\n✅💰 <b>STATUS : WIN!!</b> 💰✅\n📊 <b>Tally :</b> ✅ <b>{w}W</b>  |  ❌ <b>{l}L</b>  (<b>{rt:.1f}%</b>){promo()}"
-        stk, fb = get_s("win_stk"), "🎉🏆💰"
+    t_str = datetime.now(IST).strftime('%I:%M %p IST')
+    tpl = get_s("tpl_big" if sz == "Big" else "tpl_small")
+    if tpl:
+        msg = tpl.replace("{period}", str(sid)).replace("{round}", str(rnd or 1)).replace("{time}", t_str)
     else:
-        bn = f"👑💔 <b>𝐃 𝐌 𝐏 𝐋 𝐀 𝐘  𝐕𝐈𝐏  𝐑𝐄𝐒𝐔𝐋𝐓</b> 💔👑\n━━━━━━━━━━━━━━━━━━━━\n🔥 <b>Period :</b> <code>#{sid}</code> ({pred})\n❌🛡️ <b>STATUS : LOSS — Bounce Back!</b>\n📊 <b>Tally :</b> ✅ <b>{w}W</b>  |  ❌ <b>{l}L</b>  (<b>{rt:.1f}%</b>){promo()}"
-        stk, fb = get_s("loss_stk"), "😔💔"
-    await c.bot.send_message(chat_id=cid, text=bn, parse_mode="HTML", disable_web_page_preview=True)
-    await (c.bot.send_sticker(chat_id=cid, sticker=stk) if stk else c.bot.send_message(chat_id=cid, text=fb))
-    await u.message.reply_text(f"Posted #{sid} {st} ({w}W - {l}L)")
+        rl = f"🔄 **Round :** `{rnd}/15`\n" if rnd else ""
+        badge = "🔴 **𝐁𝐈𝐆**" if sz == "Big" else "🟢 **𝐒𝐌𝐀𝐋𝐋**"
+        msg = f"👑🏆 **𝐃 𝐌 𝐏 𝐋 𝐀 𝐘  𝐕𝐈𝐏** 🏆👑\n━━━━━━━━━━━━━━━━━━━━\n🟢 **LIVE PREDICTION** | 🚨 **ATTENTION** ⚡️\n🎮 **Game :** WINGO 1 Minute 💎\n━━━━━━━━━━━━━━━━━━━━\n{rl}🔥 **Period :** `#{sid}` ♨️\n🎯 **PLACE BET :** {badge} 🏆\n⏰ __{t_str}__\n━━━━━━━━━━━━━━━━━━━━"
+    await client.send_message(CHAT_ID, msg, link_preview=False)
+    stk = get_s("big_stk" if sz == "Big" else "small_stk")
+    if stk:
+        try:
+            saved = await client.get_messages("me", ids=int(stk))
+            if saved and saved.media: await client.send_file(CHAT_ID, saved.media)
+        except Exception: pass
 
-async def stats(u: Update, c: ContextTypes.DEFAULT_TYPE):
-    w, l, p, rt = tally()
-    await u.message.reply_text(f"📊 <b>Tally :</b> ✅ <b>{w}W</b> | ❌ <b>{l}L</b> | ⏳ {p} Pending | 📈 <b>{rt:.1f}%</b>", parse_mode="HTML")
+async def run_15min_session():
+    await client.send_message(CHAT_ID, "🚀🔥 **𝐃 𝐌 𝐏 𝐋 𝐀 𝐘  𝐕𝐈𝐏  𝐒𝐄𝐒𝐒𝐈𝐎𝐍  𝐒𝐓𝐀𝐑𝐓𝐄𝐃!** 🔥🚀\n⚡ 15 Minutes • 1 Signal Every 60 Seconds")
+    for r in range(1, 16):
+        if get_s("auto") != "on": return
+        await send_vip_sig(rnd=r)
+        if r < 15: await asyncio.sleep(60)
+    w, l, _, rt = tally()
+    await client.send_message(CHAT_ID, f"🏁👑 **𝐃 𝐌 𝐏 𝐋 𝐀 𝐘  𝐒𝐄𝐒𝐒𝐈𝐎𝐍  𝐂𝐎𝐌𝐏𝐋𝐄𝐓𝐄𝐃!** 👑🏁\n📊 **Tally :** ✅ **{w}W** | ❌ **{l}L** (**{rt:.1f}%**)\n⏰ Next Live Hours: 4, 6, 8, 10 PM IST{promo()}", link_preview=False)
 
-async def resetstats(u: Update, c: ContextTypes.DEFAULT_TYPE):
-    if not is_adm(u): return
-    with db() as con:
-        con.execute("DELETE FROM signals")
-        con.commit()
-    await u.message.reply_text("🔄 Tally reset to 0.")
+async def scheduler_loop():
+    last_key = ""
+    while True:
+        if get_s("auto") == "on":
+            now = datetime.now(IST)
+            key = f"{now.date()}-{now.hour}"
+            if now.hour in (16, 18, 20, 22) and now.minute == 0 and key != last_key:
+                last_key = key
+                asyncio.create_task(run_15min_session())
+        await asyncio.sleep(15)
 
-async def setsticker(u: Update, c: ContextTypes.DEFAULT_TYPE):
-    if not is_adm(u) or len(c.args) != 1 or c.args[0].upper() not in {"WIN", "LOSS", "BIG", "SMALL"}: return
-    set_s("wait_stk", c.args[0].upper())
-    await u.message.reply_text(f"Send your {c.args[0].upper()} sticker now!")
+@client.on(events.NewMessage(chats="me", pattern=r"^/"))
+async def cmd_handler(event):
+    parts = event.raw_text.strip().split()
+    cmd = parts[0].lower()
+    if cmd == "/predict":
+        await send_vip_sig()
+        await event.reply("✅ VIP signal posted to channel!")
+    elif cmd == "/autoon":
+        set_s("auto", "on")
+        await event.reply("✅ Auto 15-min sessions enabled (4 PM, 6 PM, 8 PM, 10 PM IST).")
+    elif cmd == "/autooff":
+        set_s("auto", "off")
+        await event.reply("🛑 Auto sessions stopped.")
+    elif cmd == "/testsession":
+        set_s("auto", "on")
+        asyncio.create_task(run_15min_session())
+        await event.reply("▶️ Started 15-min VIP session now!")
+    elif cmd == "/result" and len(parts) == 3 and parts[2].upper() in {"WIN", "LOSS"}:
+        sid, st = int(parts[1]), parts[2].upper()
+        with db() as con:
+            row = con.execute("SELECT prediction FROM signals WHERE id=?", (sid,)).fetchone()
+            if not row:
+                await event.reply("Period ID not found.")
+                return
+            pred = row["prediction"]
+            con.execute("UPDATE signals SET status=? WHERE id=?", (st, sid))
+            con.commit()
+        w, l, _, rt = tally()
+        if st == "WIN":
+            bn = f"👑🏆 **𝐃 𝐌 𝐏 𝐋 𝐀 𝐘  𝐕𝐈𝐏  𝐑𝐄𝐒𝐔𝐋𝐓** 🏆👑\n🔥 **Period :** `#{sid}` ({pred})\n✅💰 **STATUS : WIN!!** 💰✅\n📊 **Tally :** ✅ **{w}W** | ❌ **{l}L** (**{rt:.1f}%**){promo()}"
+            stk_k, fb = "win_stk", "🎉🏆💰"
+        else:
+            bn = f"👑💔 **𝐃 𝐌 𝐏 𝐋 𝐀 𝐘  𝐕𝐈𝐏  𝐑𝐄𝐒𝐔𝐋𝐓** 💔👑\n🔥 **Period :** `#{sid}` ({pred})\n❌🛡️ **STATUS : LOSS — Bounce Back!**\n📊 **Tally :** ✅ **{w}W** | ❌ **{l}L** (**{rt:.1f}%**){promo()}"
+            stk_k, fb = "loss_stk", "😔💔"
+        await client.send_message(CHAT_ID, bn, link_preview=False)
+        stk = get_s(stk_k)
+        if stk:
+            saved = await client.get_messages("me", ids=int(stk))
+            if saved and saved.media: await client.send_file(CHAT_ID, saved.media)
+        else:
+            await client.send_message(CHAT_ID, fb)
+        await event.reply(f"Posted #{sid} {st} ({w}W - {l}L)")
+    elif cmd == "/stats":
+        w, l, p, rt = tally()
+        await event.reply(f"📊 **Tally :** ✅ **{w}W** | ❌ **{l}L** | ⏳ {p} Pending | 📈 **{rt:.1f}%**")
+    elif cmd == "/resetstats":
+        with db() as con:
+            con.execute("DELETE FROM signals")
+            con.commit()
+        await event.reply("🔄 Tally reset to 0.")
+    elif cmd == "/setsticker" and len(parts) == 2 and parts[1].upper() in {"WIN", "LOSS", "BIG", "SMALL"}:
+        set_s("wait_stk", parts[1].upper())
+        await event.reply(f"Send your {parts[1].upper()} sticker here in Saved Messages now!")
+    elif cmd == "/settemplate" and len(parts) == 2 and parts[1].upper() in {"BIG", "SMALL"}:
+        set_s("wait_tpl", parts[1].upper())
+        await event.reply(f"Send your {parts[1].upper()} message with animated Premium emojis now! Use `{{period}}`, `{{round}}`, and `{{time}}` as placeholders.")
 
-async def savesticker(u: Update, c: ContextTypes.DEFAULT_TYPE):
-    if not is_adm(u) or not u.message or not u.message.sticker: return
-    p = get_s("wait_stk")
-    if p in {"WIN", "LOSS", "BIG", "SMALL"}:
-        set_s({"WIN": "win_stk", "LOSS": "loss_stk", "BIG": "big_stk", "SMALL": "small_stk"}[p], u.message.sticker.file_id)
+@client.on(events.NewMessage(chats="me"))
+async def media_handler(event):
+    if event.raw_text and event.raw_text.startswith("/"): return
+    w_stk = get_s("wait_stk")
+    if w_stk and event.sticker:
+        set_s({"WIN": "win_stk", "LOSS": "loss_stk", "BIG": "big_stk", "SMALL": "small_stk"}[w_stk], str(event.id))
         set_s("wait_stk", "")
-        await u.message.reply_text(f"✅ Saved {p} sticker!")
+        await event.reply(f"✅ Saved {w_stk} sticker!")
+        return
+    w_tpl = get_s("wait_tpl")
+    if w_tpl and event.text:
+        set_s("tpl_big" if w_tpl == "BIG" else "tpl_small", event.text)
+        set_s("wait_tpl", "")
+        await event.reply(f"✅ Saved {w_tpl} animated Premium emoji template!")
 
-async def setchat(u: Update, c: ContextTypes.DEFAULT_TYPE):
-    if not is_adm(u) or not c.args: return
-    set_s("chat_id", c.args[0].strip())
-    await u.message.reply_text(f"Channel set to {c.args[0].strip()}")
-
-async def init(app: Application):
-    if get_s("auto") == "on": sched(app.job_queue)
-
-def main():
+async def main():
     db().close()
-    app = Application.builder().token(TOKEN).post_init(init).build()
-    for cmd, fn in [("start", start), ("help", start), ("predict", predict), ("autoon", autoon), ("autooff", autooff), ("testsession", testsession), ("result", result), ("stats", stats), ("resetstats", resetstats), ("setsticker", setsticker), ("setchat", setchat)]:
-        app.add_handler(CommandHandler(cmd, fn))
-    app.add_handler(MessageHandler(filters.Sticker.ALL, savesticker))
-    app.run_polling(allowed_updates=Update.ALL_TYPES)
+    await client.start()
+    asyncio.create_task(scheduler_loop())
+    await client.run_until_disconnected()
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())
