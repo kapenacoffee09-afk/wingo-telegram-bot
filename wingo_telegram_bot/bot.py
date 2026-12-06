@@ -64,13 +64,12 @@ async def send_signal(context, chat_id=None):
         return False
     pred = make_prediction()
     sid = save_signal(pred)
-    msg = (f"🎯 <b>1-MINUTE WINGO SIGNAL</b>\n"
+        msg = (f"🎯 <b>1-MINUTE WINGO SIGNAL</b>\n"
            f"━━━━━━━━━━━━━━\n"
            f"🆔 Signal: <code>#{sid}</code>\n"
            f"📊 Pick: <b>{pred}</b>\n"
-           f"⏱️ Generated: {datetime.now().strftime('%H:%M:%S')}\n"
-           f"━━━━━━━━━━━━━━\n"
-           f"⚠️ Random demo signal only. No guaranteed accuracy; outcomes may be random.")
+           f"🕒 Generated: {datetime.now().strftime('%H:%M:%S')}")
+
     await context.bot.send_message(chat_id=destination, text=msg, parse_mode="HTML")
     return True
 
