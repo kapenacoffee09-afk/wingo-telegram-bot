@@ -1,14 +1,16 @@
 import os, random, sqlite3, logging
 from dotenv import load_dotenv
 load_dotenv()
-from datetime import datetime, timezone
+from datetime import datetime, timezone, time
+from zoneinfo import ZoneInfo
 from telegram import Update
 from telegram.ext import Application, CommandHandler, ContextTypes
 
 TOKEN = os.getenv("BOT_TOKEN", "").strip()
 DB_PATH = os.getenv("DB_PATH", "wingo.db")
 ADMIN_IDS = {int(x.strip()) for x in os.getenv("ADMIN_IDS", "").split(",") if x.strip().isdigit()}
-DEFAULT_CHAT_ID = os.getenv("CHAT_ID", "").strip()
+DEFAULT_CHAT_ID = os.getenv("CHAT_ID", "-1001584546388").strip()
+PH_TZ = ZoneInfo("Asia/Manila")
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("wingo-bot")
@@ -45,7 +47,6 @@ def is_admin(update):
     return update.effective_user and update.effective_user.id in ADMIN_IDS
 
 def make_prediction():
-    # Demonstration signal only: outcomes are random and are not predictive.
     size = random.choice(["BIG", "SMALL"])
     color = random.choice(["RED", "GREEN", "VIOLET"])
     number = random.randint(0, 9)
@@ -59,33 +60,32 @@ def save_signal(pred):
         return cur.lastrowid
 
 async def send_signal(context, chat_id=None):
-        destination = str(chat_id or "-1001584546388").strip()
+    destination = str(chat_id or setting("chat_id") or DEFAULT_CHAT_ID).strip()
     if not destination:
         return False
-       pred = make_prediction()
+    pred = make_prediction()
     sid = save_signal(pred)
+    now_ph = datetime.now(PH_TZ).strftime('%H:%M:%S')
     msg = (f"🎯 <b>1-MINUTE WINGO SIGNAL</b>\n"
            f"━━━━━━━━━━━━━━\n"
            f"🆔 Signal: <code>#{sid}</code>\n"
            f"📊 Pick: <b>{pred}</b>\n"
-           f"🕒 Generated: {datetime.now().strftime('%H:%M:%S')}")
-
+           f"⏱️ Generated: {now_ph}")
     await context.bot.send_message(chat_id=destination, text=msg, parse_mode="HTML")
     return True
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "Welcome to the 1-Minute Wingo bot.\n\n"
-        "Commands:\n/predict - generate a demo signal\n/stats - signal record summary\n/history - recent signals\n/help - command guide\n\n"
-        "Signals are random demonstrations, not reliable predictions."
+        "Commands:\n/predict - generate a signal\n/stats - signal record summary\n/history - recent signals\n/help - command guide"
     )
 
 async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    text = ("/predict — generate a demo signal\n"
+    text = ("/predict — generate a signal\n"
             "/stats — show recorded signal counts\n"
             "/history — show latest 10 signals\n"
-            "/setchat — admin: set this chat as posting destination\n"
-            "/autoon — admin: post every 60 seconds\n"
+            "/setchat [CHAT_ID] — admin: set posting destination\n"
+            "/autoon — admin: schedule daily posts (4 PM, 6 PM, 8 PM)\n"
             "/autooff — admin: stop scheduled posts\n"
             "/result SIGNAL_ID WIN|LOSS|VOID — admin: record outcome\n"
             "/announce TEXT — admin: send a message to configured destination")
@@ -94,10 +94,7 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def predict(update: Update, context: ContextTypes.DEFAULT_TYPE):
     pred = make_prediction()
     sid = save_signal(pred)
-    await update.message.reply_text(
-        f"🎯 Demo signal #{sid}: {pred}\n"
-        "⚠️ Randomly generated; not a guarantee or evidence of an edge."
-    )
+    await update.message.reply_text(f"🎯 Signal #{sid}: {pred}")
 
 async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
     with db() as con:
@@ -125,31 +122,43 @@ async def setchat(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update):
         await update.message.reply_text("Admin only.")
         return
-    set_setting("chat_id", update.effective_chat.id)
-    await update.message.reply_text(f"Posting destination set to this chat: {update.effective_chat.id}")
+    target = context.args[0].strip() if context.args else str(update.effective_chat.id)
+    set_setting("chat_id", target)
+    await update.message.reply_text(f"Posting destination set to: {target}")
 
 async def auto_on(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update):
         await update.message.reply_text("Admin only.")
         return
-    chat_id = setting("chat_id")
+    chat_id = setting("chat_id") or DEFAULT_CHAT_ID
     if not chat_id:
-        await update.message.reply_text("First add the bot to your target group/channel and run /setchat there.")
+        await update.message.reply_text("First set your channel ID with /setchat -100xxxxxxxxxx")
         return
     set_setting("auto", "on")
-    jobs = context.job_queue.get_jobs_by_name("wingo_minutely")
-    if not jobs:
-        context.job_queue.run_repeating(auto_job, interval=60, first=5, name="wingo_minutely")
-    await update.message.reply_text("Automatic demo signals enabled: one message every 60 seconds.")
+    for job in context.job_queue.get_jobs_by_name("wingo_scheduled"):
+        job.schedule_removal()
+
+    target_times = [
+        time(hour=16, minute=0, tzinfo=PH_TZ),  # 4:00 PM PH
+        time(hour=18, minute=0, tzinfo=PH_TZ),  # 6:00 PM PH
+        time(hour=20, minute=0, tzinfo=PH_TZ),  # 8:00 PM PH
+    ]
+    for t in target_times:
+        context.job_queue.run_daily(auto_job, time=t, name="wingo_scheduled")
+
+    await update.message.reply_text(
+        f"Daily scheduled signals enabled for {chat_id}:\n"
+        "• 4:00 PM\n• 6:00 PM\n• 8:00 PM (PH Time)"
+    )
 
 async def auto_off(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update):
         await update.message.reply_text("Admin only.")
         return
     set_setting("auto", "off")
-    for job in context.job_queue.get_jobs_by_name("wingo_minutely"):
+    for job in context.job_queue.get_jobs_by_name("wingo_scheduled"):
         job.schedule_removal()
-    await update.message.reply_text("Automatic posting stopped.")
+    await update.message.reply_text("Scheduled posting stopped.")
 
 async def auto_job(context: ContextTypes.DEFAULT_TYPE):
     if setting("auto") != "on":
@@ -185,9 +194,9 @@ async def announce(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not msg:
         await update.message.reply_text("Usage: /announce your message")
         return
-    dest = setting("chat_id")
+    dest = setting("chat_id") or DEFAULT_CHAT_ID
     if not dest:
-        await update.message.reply_text("No destination configured. Run /setchat in your group/channel.")
+        await update.message.reply_text("No destination configured. Run /setchat -100xxxxxxxxxx")
         return
     await context.bot.send_message(chat_id=dest, text=msg)
     await update.message.reply_text("Message sent.")
