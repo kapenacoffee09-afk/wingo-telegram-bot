@@ -5,12 +5,9 @@ from telethon import TelegramClient, events
 from telethon.sessions import StringSession
 
 load_dotenv()
-API_ID = int(os.getenv("API_ID", "0"))
-API_HASH = os.getenv("API_HASH", "").strip()
-SESSION_STR = os.getenv("SESSION_STRING", "").strip()
-BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
-CHAT_ID = int(os.getenv("CHAT_ID", "-1001584546388"))
-DB_PATH = os.getenv("DB_PATH", "wingo_vip.db")
+API_ID, API_HASH = int(os.getenv("API_ID", "0")), os.getenv("API_HASH", "").strip()
+SESSION_STR, BOT_TOKEN = os.getenv("SESSION_STRING", "").strip(), os.getenv("BOT_TOKEN", "").strip()
+CHAT_ID, DB_PATH = int(os.getenv("CHAT_ID", "-1001584546388")), os.getenv("DB_PATH", "wingo_vip.db")
 ADMIN_IDS = {int(x.strip()) for x in os.getenv("ADMIN_IDS", "").split(",") if x.strip().isdigit()} | {6061183714, 8603881865}
 INVITE_URL = "https://dmplay20.com"
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -60,9 +57,6 @@ def t_blk():
     w, l, _, rt, bw, bl, sw, sl = tally()
     return f"📊 **Overall Tally :** ✅ **{w}W** | ❌ **{l}L** (**{rt:.1f}%**)\n🔴 **BIG :** ✅ **{bw}W** - ❌ **{bl}L** | 🟢 **SMALL :** ✅ **{sw}W** - ❌ **{sl}L**"
 
-def promo():
-    return f"\n\n💎🚀 **𝐆𝐄𝐓 𝐑𝐄𝐀𝐃𝐘 𝐅𝐎𝐑 𝐓𝐇𝐄 𝐍𝐄𝐗𝐓 𝐖𝐈𝐍!** 🚀💎\n💰 **Join Now & Earn More Using My Link:** 💰\n🔗 {INVITE_URL}"
-
 def keep_ents(txt, ents, reps):
     es = list(ents or [])
     for old, new in reps.items():
@@ -94,23 +88,17 @@ async def send_media(k):
 async def delay_stk(sid):
     if not sid: return
     await asyncio.sleep(random.randint(10, 40))
-    try:
-        sv = await uc.get_messages("me", ids=int(sid))
-        if sv and sv.media: await uc.send_file(CHAT_ID, sv.media)
-    except Exception: pass
-
+    await send_media(sid)
 async def send_sig(rnd=None):
     sz = random.choice(["Big", "Small"])
     with db() as c:
         sid = c.execute("INSERT INTO signals(prediction) VALUES(?)", (sz.upper(),)).lastrowid
         c.commit()
-    ts = datetime.now(IST).strftime('%I:%M %p IST')
-    bd = "🔴 **𝐁𝐈𝐆**" if sz == "Big" else "🟢 **𝐒𝐌𝐀𝐋𝐋**"
-    rl = f"🔄 **Round :** `{rnd}/15`\n" if rnd else ""
+    ts, rl, bd = datetime.now(IST).strftime('%I:%M %p IST'), f"🔄 **Round :** `{rnd}/15`\n" if rnd else "", "🔴 **𝐁𝐈𝐆**" if sz == "Big" else "🟢 **𝐒𝐌𝐀𝐋𝐋**"
     fb = f"👑🏆 **𝐃 𝐌 𝐏 𝐋 𝐀 𝐘  𝐕𝐈𝐏** 🏆👑\n━━━━━━━━━━━━━━━━━━━━\n🟢 **LIVE PREDICTION** | 🚨 **ATTENTION** ⚡️\n🎮 **Game :** WINGO 1 Minute 💎\n━━━━━━━━━━━━━━━━━━━━\n{rl}🔥 **Period :** `#{sid}` ♨️\n🎯 **PLACE BET :** {bd} 🏆\n⏰ __{ts}__\n━━━━━━━━━━━━━━━━━━━━"
     await send_tpl("tpl_big" if sz == "Big" else "tpl_small", {"{period}": str(sid), "{round}": str(rnd or 1), "{time}": ts}, fb)
-    stk = get_s("big_stk" if sz == "Big" else "small_stk")
-    if stk: asyncio.create_task(delay_stk(stk))
+    sk = "big_stk" if sz == "Big" else "small_stk"
+    if get_s(sk): asyncio.create_task(delay_stk(sk))
 
 async def wave(wn):
     await send_media("gif_start")
@@ -121,7 +109,8 @@ async def wave(wn):
         await send_sig(rnd=r)
         if r < 15: await asyncio.sleep(60)
     ex = "⏳ **Round 2 starts in 10 minutes!**" if wn == 1 else "⏰ **Next Live Hours: 4, 6, 8, 10 PM IST**"
-    await send_tpl("tpl_end", t_reps({"{wave}": f"{wn}/2"}), f"🏁👑 **𝐒𝐄𝐒𝐒𝐈𝐎𝐍 ({wn}/2)  𝐂𝐎𝐌𝐏𝐋𝐄𝐓𝐄𝐃!** 👑🏁\n{t_blk()}\n{ex}{promo()}")
+    fb_end = f"🏁👑 **𝐒𝐄𝐒𝐒𝐈𝐎𝐍 ({wn}/2)  𝐂𝐎𝐌𝐏𝐋𝐄𝐓𝐄𝐃!** 👑🏁\n{t_blk()}\n{ex}\n\n💎🚀 **𝐆𝐄𝐓 𝐑𝐄𝐀𝐃𝐘 𝐅𝐎𝐑 𝐓𝐇𝐄 𝐍𝐄𝐗𝐓 𝐖𝐈𝐍!** 🚀💎\n💰 **Join Now & Earn More Using My Link:** 💰\n🔗 {INVITE_URL}"
+    await send_tpl("tpl_end", t_reps({"{wave}": f"{wn}/2"}), fb_end)
     if get_s("tpl_tally"): await send_tpl("tpl_tally", t_reps({"{wave}": f"{wn}/2"}), t_blk())
     await send_media("end_stk")
     await send_media("gif_end")
@@ -169,16 +158,15 @@ async def on_cmd(e):
             pred = row["prediction"]
             c.execute("UPDATE signals SET status=? WHERE id=?", (st, sid))
             c.commit()
-        bn = f"👑{'🏆' if st=='WIN' else '💔'} **𝐃 𝐌 𝐏 𝐋 𝐀 𝐘  𝐕𝐈𝐏  𝐑𝐄𝐒𝐔𝐋𝐓** {'🏆' if st=='WIN' else '💔'}👑\n🔥 **Period :** `#{sid}` ({pred})\n{'✅💰 **STATUS : WIN!!** 💰✅' if st=='WIN' else '❌🛡️ **STATUS : LOSS — Bounce Back!**'}\n{t_blk()}{promo()}"
+        bn = f"👑{'🏆' if st=='WIN' else '💔'} **𝐃 𝐌 𝐏 𝐋 𝐀 𝐘  𝐕𝐈𝐏  𝐑𝐄𝐒𝐔𝐋𝐓** {'🏆' if st=='WIN' else '💔'}👑\n🔥 **Period :** `#{sid}` ({pred})\n{'✅💰 **STATUS : WIN!!** 💰✅' if st=='WIN' else '❌🛡️ **STATUS : LOSS — Bounce Back!**'}\n{t_blk()}\n\n🔗 {INVITE_URL}"
         await uc.send_message(CHAT_ID, bn, link_preview=False)
         if get_s("tpl_tally"): await send_tpl("tpl_tally", t_reps(), t_blk())
-        stk = get_s("win_stk" if st == "WIN" else "loss_stk")
-        if stk: await send_media("win_stk" if st == "WIN" else "loss_stk")
+        sk = "win_stk" if st == "WIN" else "loss_stk"
+        if get_s(sk): await send_media(sk)
         else: await uc.send_message(CHAT_ID, "🎉🏆💰" if st == "WIN" else "😔💔")
         w, l, _, _, bw, bl, sw, sl = tally()
         await e.reply(f"Posted #{sid} {st} | Overall: {w}W-{l}L | BIG: {bw}W-{bl}L | SMALL: {sw}W-{sl}L")
-    elif c == "/stats":
-        await e.reply(f"{t_blk()}\n⏳ **Pending :** {tally()[2]}")
+    elif c == "/stats": await e.reply(f"{t_blk()}\n⏳ **Pending :** {tally()[2]}")
     elif c == "/resetstats":
         with db() as c:
             c.execute("DELETE FROM signals")
@@ -189,7 +177,7 @@ async def on_cmd(e):
         await e.reply(f"Send your {p[1].upper()} sticker now!")
     elif c == "/setgif" and len(p) == 2 and p[1].upper() in {"START", "END"}:
         set_s("wait_gif", p[1].upper())
-        await e.reply(f"Send your {p[1].upper()} session GIF now!")
+        await e.reply(f"Send your {p[1].upper()} GIF now!")
     elif c == "/settemplate" and len(p) == 2 and p[1].upper() in {"BIG", "SMALL", "START", "END", "TALLY"}:
         set_s("wait_tpl", p[1].upper())
         await e.reply(f"Send your {p[1].upper()} template with animated Premium emojis now!")
@@ -197,6 +185,41 @@ async def on_cmd(e):
 async def on_med(e):
     if e.raw_text and e.raw_text.startswith("/"): return
     me = await uc.get_me()
-    ws = get_s("wait_stk")
+    ws, wg, wt = get_s("wait_stk"), get_s("wait_gif"), get_s("wait_tpl")
     if ws and e.media:
         cp = await uc.send_file("me", e.media) if e.chat_id != me.id else e
+        set_s({"WIN": "win_stk", "LOSS": "loss_stk", "BIG": "big_stk", "SMALL": "small_stk", "START": "start_stk", "END": "end_stk"}[ws], str(cp.id))
+        set_s("wait_stk", "")
+        return await e.reply(f"✅ Saved {ws} sticker!")
+    if wg and e.media:
+        cp = await uc.send_file("me", e.media) if e.chat_id != me.id else e
+        set_s("gif_start" if wg == "START" else "gif_end", str(cp.id))
+        set_s("wait_gif", "")
+        return await e.reply(f"✅ Saved {wg} GIF!")
+    if wt and e.raw_text:
+        cp = await uc.send_message("me", e.raw_text, formatting_entities=e.entities) if e.chat_id != me.id else e
+        set_s({"BIG": "tpl_big", "SMALL": "tpl_small", "START": "tpl_start", "END": "tpl_end", "TALLY": "tpl_tally"}[wt], str(cp.id))
+        set_s("wait_tpl", "")
+        await e.reply(f"✅ Saved {wt} animated Premium emoji template!")
+
+@uc.on(events.NewMessage(chats="me", pattern=r"^/"))
+async def u_cmd(e): await on_cmd(e)
+@uc.on(events.NewMessage(chats="me"))
+async def u_med(e): await on_med(e)
+
+if bc:
+    @bc.on(events.NewMessage(from_users=list(ADMIN_IDS), pattern=r"^/"))
+    async def b_cmd(e): await on_cmd(e)
+    @bc.on(events.NewMessage(from_users=list(ADMIN_IDS)))
+    async def b_med(e): await on_med(e)
+
+async def main():
+    db().close()
+    await uc.start()
+    if bc: await bc.start(bot_token=BOT_TOKEN)
+    asyncio.create_task(sched())
+    await uc.run_until_disconnected()
+
+if __name__ == "__main__":
+    asyncio.run(main())
+
