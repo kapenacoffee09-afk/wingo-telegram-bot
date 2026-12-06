@@ -46,25 +46,44 @@ def tally():
 def promo():
     return f"\n\n💎🚀 **𝐆𝐄𝐓 𝐑𝐄𝐀𝐃𝐘 𝐅𝐎𝐑 𝐓𝐇𝐄 𝐍𝐄𝐗𝐓 𝐖𝐈𝐍!** 🚀💎\n💰 **Join Now & Earn More With My Invitation Link!** 💰\n👇 **Register Here (Code: `78466101175`):**\n🔗 {INVITE_URL}"
 
+def replace_keep_entities(text, entities, replacements):
+    ents = [e for e in (entities or [])]
+    for old, new in replacements.items():
+        while old in text:
+            idx = text.index(old)
+            diff = len(new) - len(old)
+            text = text[:idx] + new + text[idx + len(old):]
+            for e in ents:
+                if e.offset > idx:
+                    e.offset += diff
+                elif e.offset <= idx < e.offset + e.length:
+                    e.length += diff
+    return text, ents
+
 async def send_vip_sig(rnd=None):
     sz = random.choice(["Big", "Small"])
     with db() as con:
         sid = con.execute("INSERT INTO signals(prediction) VALUES(?)", (sz.upper(),)).lastrowid
         con.commit()
     t_str = datetime.now(IST).strftime('%I:%M %p IST')
-    tpl = get_s("tpl_big" if sz == "Big" else "tpl_small")
-    if tpl:
-        msg = tpl.replace("{period}", str(sid)).replace("{round}", str(rnd or 1)).replace("{time}", t_str)
-    else:
+    tpl_id = get_s("tpl_big" if sz == "Big" else "tpl_small")
+    sent = False
+    if tpl_id and tpl_id.isdigit():
+        saved = await client.get_messages("me", ids=int(tpl_id))
+        if saved and saved.raw_text:
+            msg, ents = replace_keep_entities(saved.raw_text, saved.entities, {"{period}": str(sid), "{round}": str(rnd or 1), "{time}": t_str})
+            await client.send_message(CHAT_ID, msg, formatting_entities=ents, link_preview=False)
+            sent = True
+    if not sent:
         rl = f"🔄 **Round :** `{rnd}/15`\n" if rnd else ""
         badge = "🔴 **𝐁𝐈𝐆**" if sz == "Big" else "🟢 **𝐒𝐌𝐀𝐋𝐋**"
         msg = f"👑🏆 **𝐃 𝐌 𝐏 𝐋 𝐀 𝐘  𝐕𝐈𝐏** 🏆👑\n━━━━━━━━━━━━━━━━━━━━\n🟢 **LIVE PREDICTION** | 🚨 **ATTENTION** ⚡️\n🎮 **Game :** WINGO 1 Minute 💎\n━━━━━━━━━━━━━━━━━━━━\n{rl}🔥 **Period :** `#{sid}` ♨️\n🎯 **PLACE BET :** {badge} 🏆\n⏰ __{t_str}__\n━━━━━━━━━━━━━━━━━━━━"
-    await client.send_message(CHAT_ID, msg, link_preview=False)
+        await client.send_message(CHAT_ID, msg, link_preview=False)
     stk = get_s("big_stk" if sz == "Big" else "small_stk")
     if stk:
         try:
-            saved = await client.get_messages("me", ids=int(stk))
-            if saved and saved.media: await client.send_file(CHAT_ID, saved.media)
+            saved_s = await client.get_messages("me", ids=int(stk))
+            if saved_s and saved_s.media: await client.send_file(CHAT_ID, saved_s.media)
         except Exception: pass
 
 async def run_15min_session():
@@ -154,10 +173,10 @@ async def media_handler(event):
         await event.reply(f"✅ Saved {w_stk} sticker!")
         return
     w_tpl = get_s("wait_tpl")
-    if w_tpl and event.text:
-        set_s("tpl_big" if w_tpl == "BIG" else "tpl_small", event.text)
+    if w_tpl and event.raw_text:
+        set_s("tpl_big" if w_tpl == "BIG" else "tpl_small", str(event.id))
         set_s("wait_tpl", "")
-        await event.reply(f"✅ Saved {w_tpl} animated Premium emoji template!")
+        await event.reply(f"✅ Saved {w_tpl} animated Premium emoji template! Do not delete that message from Saved Messages.")
 
 async def main():
     db().close()
