@@ -59,12 +59,12 @@ def save_signal(pred):
         return cur.lastrowid
 
 async def send_signal(context, chat_id=None):
-    destination = str(chat_id or setting("chat_id")).strip()
+        destination = str(chat_id or "-1001584546388").strip()
     if not destination:
         return False
-    pred = make_prediction()
+       pred = make_prediction()
     sid = save_signal(pred)
-        msg = (f"🎯 <b>1-MINUTE WINGO SIGNAL</b>\n"
+    msg = (f"🎯 <b>1-MINUTE WINGO SIGNAL</b>\n"
            f"━━━━━━━━━━━━━━\n"
            f"🆔 Signal: <code>#{sid}</code>\n"
            f"📊 Pick: <b>{pred}</b>\n"
