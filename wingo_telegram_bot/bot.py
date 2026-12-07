@@ -9,7 +9,7 @@ API_ID, API_HASH = int(os.getenv("API_ID", "0")), os.getenv("API_HASH", "").stri
 SESSION_STR, BOT_TOKEN = os.getenv("SESSION_STRING", "").strip(), os.getenv("BOT_TOKEN", "").strip()
 CHAT_ID, DB_PATH = int(os.getenv("CHAT_ID", "-1001584546388")), os.getenv("DB_PATH", "wingo_vip.db")
 ADMIN_IDS = {int(x.strip()) for x in os.getenv("ADMIN_IDS", "").split(",") if x.strip().isdigit()} | {6061183714, 8603881865}
-INVITE_URL = "https://dmplay20.com"
+INVITE_URL = "https://www.dmplay20.com/#/register?invitationCode=78466101175"
 IST = timezone(timedelta(hours=5, minutes=30))
 logging.basicConfig(level=logging.INFO)
 
@@ -49,7 +49,16 @@ def tally():
 
 def t_reps(extra=None):
     w, l, _, rt, bw, bl, sw, sl = tally()
-    d = {"{w}": str(w), "{l}": str(l), "{rate}": f"{rt:.1f}%", "{bw}": str(bw), "{bl}": str(bl), "{sw}": str(sw), "{sl}": str(sl), "{link}": INVITE_URL}
+    with db() as c:
+        big_total = c.execute("SELECT COUNT(*) n FROM signals WHERE prediction='BIG'").fetchone()["n"]
+        small_total = c.execute("SELECT COUNT(*) n FROM signals WHERE prediction='SMALL'").fetchone()["n"]
+    d = {
+        "{w}": str(w), "{l}": str(l), "{rate}": f"{rt:.1f}%",
+        "{bw}": str(bw), "{bl}": str(bl), "{sw}": str(sw), "{sl}": str(sl),
+        "{big}": str(big_total), "{small}": str(small_total),
+        "{total_big}": str(big_total), "{total_small}": str(small_total),
+        "{link}": INVITE_URL
+    }
     if extra: d.update(extra)
     return d
 
@@ -74,6 +83,10 @@ async def send_tpl(key, reps, fb):
         sv = await uc.get_messages("me", ids=int(tid))
         if sv and sv.raw_text:
             msg, es = keep_ents(sv.raw_text, sv.entities, reps)
+            # Always attach the registration link to session-end posts,
+            # even when a custom END template does not contain {link}.
+            if key == "tpl_end" and INVITE_URL not in msg:
+                msg += f"\\n\\n🔗 {INVITE_URL}"
             return await uc.send_message(CHAT_ID, msg, formatting_entities=es, link_preview=False)
     await uc.send_message(CHAT_ID, fb, link_preview=False)
 
@@ -156,6 +169,9 @@ async def on_cmd(e):
             row = c.execute("SELECT prediction FROM signals WHERE id=?", (sid,)).fetchone()
             if not row: return await e.reply("Period ID not found.")
             pred = row["prediction"]
+            current = c.execute("SELECT status FROM signals WHERE id=?", (sid,)).fetchone()["status"]
+            if current != "PENDING":
+                return await e.reply(f"Period #{sid} already has a {current} result.")
             c.execute("UPDATE signals SET status=? WHERE id=?", (st, sid))
             c.commit()
         bn = f"👑{'🏆' if st=='WIN' else '💔'} **𝐃 𝐌 𝐏 𝐋 𝐀 𝐘  𝐕𝐈𝐏  𝐑𝐄𝐒𝐔𝐋𝐓** {'🏆' if st=='WIN' else '💔'}👑\n🔥 **Period :** `#{sid}` ({pred})\n{'✅💰 **STATUS : WIN!!** 💰✅' if st=='WIN' else '❌🛡️ **STATUS : LOSS — Bounce Back!**'}\n{t_blk()}\n\n🔗 {INVITE_URL}"
